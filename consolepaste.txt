@@ -1,0 +1,408 @@
+(() => {
+    // ============================================
+    // STATE MANAGEMENT & STORAGE
+    // ============================================
+    // Replaced with your custom 5 JSON replies
+    const defaultJson = `{"1": "🖥️ স্যার টিম বার্নার্স লি ১৯৯১ সালে HTML উদ্ভাবন করেন। তিনি ওয়ার্ল্ড ওয়াইড ওয়েব (WWW) এরও জনক।", "2": "🔥 HTML (HyperText Markup Language) এর প্রতিষ্ঠাতা হলেন স্যার টিম বার্নার্স লি, যিনি WWW এরও স্রষ্টা।", "3": "💡 জানেন কি? স্যার টিম বার্নার্স লি-কে বলা হয় HTML এবং WWW এর জনক।", "4": "✨ ১৯৯১ সালে HTML এবং ওয়ার্ল্ড ওয়াইড ওয়েব (WWW) এর সূচনা করেন স্যার টিম বার্নার্স লি।", "5": "⚡ ICT পরীক্ষার জন্য মোস্ট ইম্পর্ট্যান্ট তথ্য: HTML ও WWW এর আবিষ্কারক হলেন স্যার টিম বার্নার্স লি।"}`;
+    
+    let REPLY_JSON = JSON.parse(localStorage.getItem('fb_json_replies') || defaultJson);
+    let IGNORE_NAME = localStorage.getItem('fb_ignore_name') || 'Lit Solution'; 
+
+    const seen = new Set();
+    const repliedTo = new Set();
+    const skipped = new Set();
+    const commentNodes = new Map();
+    let isReplying = false;
+    let replyCount = 0;
+    let lastReplyText = ""; // Used to prevent duplicate consecutive replies
+
+    // ============================================
+    // UI PANEL
+    // ============================================
+    const oldUI = document.getElementById("fb-bot-panel-v16");
+    if(oldUI) oldUI.remove();
+
+    const panel = document.createElement("div");
+    panel.id = "fb-bot-panel-v16";
+    panel.style = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        width: 380px;
+        max-height: 700px;
+        overflow-y: auto;
+        background: #ffffff;
+        color: #333333;
+        z-index: 999999;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        border: 1px solid #e0e0e0;
+        font-size: 13px;
+    `;
+
+    panel.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:2px solid #f0f2f5; padding-bottom:10px;">
+            <h3 style="margin:0; color:#1877f2; font-size:16px;">🚀 Super Fast FB Tool</h3>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <span style="background:#e4e6eb; color:#050505; padding:3px 10px; border-radius:12px; font-weight:bold; font-size:11px;" id="commentCount">Seen: 0</span>
+                <span style="background:#e7f3ff; color:#1877f2; padding:3px 10px; border-radius:12px; font-weight:bold; font-size:11px;" id="replyCount">Replied: 0</span>
+            </div>
+        </div>
+
+        <div style="margin-bottom: 10px; background: #fff3cd; padding: 8px; border-radius: 6px; border: 1px solid #ffeeba;">
+            <div style="font-weight:bold; margin-bottom:3px; font-size:11px; color:#856404;">🛡️ Ignore Your Own Comments:</div>
+            <input type="text" id="ignoreNameInput" value="${IGNORE_NAME}" placeholder="e.g. Lit Solution" style="width:100%; border:1px solid #ccd0d5; border-radius:4px; padding:6px; font-size:11px; box-sizing:border-box;">
+        </div>
+
+        <div style="margin-bottom: 12px; background: #f0f2f5; padding: 10px; border-radius: 6px;">
+            <div style="font-weight:bold; margin-bottom:5px; font-size:12px; color:#555;">⚙️ Paste JSON Replies Here</div>
+            <textarea id="jsonInput" style="width:100%; height:80px; border:1px solid #ccd0d5; border-radius:4px; padding:6px; font-size:11px; font-family:monospace; resize:vertical; box-sizing:border-box;"></textarea>
+            <button id="saveJsonBtn" style="margin-top:6px; width:100%; background:#1877f2; color:#fff; border:none; padding:6px; border-radius:4px; cursor:pointer; font-weight:bold;">💾 Save Settings</button>
+        </div>
+
+        <div style="margin-bottom: 10px; display:flex; justify-content: space-between;">
+            <button id="replyAllBtn" style="background:#4caf50; width:100%; color:#fff; border:none; padding:8px; border-radius:4px; cursor:pointer; font-size:13px; font-weight:bold; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">🚀 Auto Reply All Fast</button>
+        </div>
+
+        <div id="commentList" style="max-height: 300px; overflow-y: auto;"></div>
+
+        <div style="margin-top:10px; padding-top:8px; border-top:1px solid #f0f2f5; display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:11px; color:#dc3545; font-weight:bold;">⚙️ Manual / Auto Mode</span>
+            <button id="clearMemory" style="background:#e4e6eb; border:none; color:#050505; padding:4px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">Reset List</button>
+        </div>
+    `;
+
+    document.body.appendChild(panel);
+
+    const commentList = document.getElementById('commentList');
+    const commentCount = document.getElementById('commentCount');
+    const replyCountEl = document.getElementById('replyCount');
+    const jsonInput = document.getElementById('jsonInput');
+    const ignoreNameInput = document.getElementById('ignoreNameInput');
+
+    jsonInput.value = JSON.stringify(REPLY_JSON, null, 2);
+
+    document.getElementById('saveJsonBtn').onclick = () => {
+        try {
+            const parsed = JSON.parse(jsonInput.value);
+            if (typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error("Must be a JSON object");
+            
+            REPLY_JSON = parsed;
+            localStorage.setItem('fb_json_replies', JSON.stringify(REPLY_JSON));
+            
+            IGNORE_NAME = ignoreNameInput.value.trim();
+            localStorage.setItem('fb_ignore_name', IGNORE_NAME);
+            
+            const btn = document.getElementById('saveJsonBtn');
+            btn.textContent = "✅ Saved Successfully!";
+            btn.style.background = "#4caf50";
+            setTimeout(() => { btn.textContent = "💾 Save Settings"; btn.style.background = "#1877f2"; }, 2000);
+        } catch (e) {
+            alert("❌ Invalid JSON format!");
+        }
+    };
+
+    let isDragging = false, offsetX, offsetY;
+    panel.addEventListener('mousedown', (e) => {
+        if (['BUTTON', 'TEXTAREA', 'INPUT'].includes(e.target.tagName)) return;
+        isDragging = true; panel.style.cursor = 'grabbing';
+        offsetX = e.clientX - panel.getBoundingClientRect().left; offsetY = e.clientY - panel.getBoundingClientRect().top;
+    });
+    document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        panel.style.left = `${e.clientX - offsetX}px`; panel.style.top = `${e.clientY - offsetY}px`; panel.style.right = 'auto';
+    });
+    document.addEventListener('mouseup', () => { isDragging = false; panel.style.cursor = 'default'; });
+
+    // ============================================
+    // UTILITY FUNCTIONS
+    // ============================================
+    const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+
+    function updateCounts() {
+        commentCount.textContent = `Seen: ${seen.size}`;
+        replyCountEl.textContent = `Replied: ${replyCount}`;
+    }
+
+    // 🧠 SMART RANDOMIZER (Prevents picking the same reply twice in a row)
+    function getRandomReply() {
+        const replies = Object.values(REPLY_JSON);
+        if (replies.length === 0) return "✅ Thanks!";
+        if (replies.length === 1) return replies[0];
+
+        let selectedReply;
+        let attempts = 0;
+        
+        // Keep generating a random reply until it's different from the last one used
+        do {
+            selectedReply = replies[Math.floor(Math.random() * replies.length)];
+            attempts++;
+        } while (selectedReply === lastReplyText && attempts < 10);
+        
+        lastReplyText = selectedReply; // Save to memory for next time
+        return selectedReply;
+    }
+
+    function getCommentId(comment) {
+        return getCommentName(comment) + "|" + getCommentText(comment).substring(0, 30);
+    }
+
+    function getCommentName(comment) {
+        return comment.querySelector('a[role="link"] span')?.innerText || "Unknown";
+    }
+
+    function getCommentText(comment) {
+        const textNodes = [...comment.querySelectorAll('div[dir="auto"]')];
+        for(let node of textNodes) {
+            if (node.innerText && node.innerText.length > 0 && !node.querySelector('a[role="link"]')) {
+                return node.innerText;
+            }
+        }
+        return "Unknown text...";
+    }
+
+    function findReplyButton(comment) {
+        const actionButtons = Array.from(comment.querySelectorAll('div[role="button"], span'));
+        const exactBtn = actionButtons.find(btn => btn.textContent.trim().toLowerCase() === 'reply' || btn.textContent.trim() === 'রিপ্লাই');
+        return exactBtn?.closest('div[role="button"]') || exactBtn || null;
+    }
+
+    // DETECT IF ALREADY REPLIED
+    function alreadyHasReply(comment) {
+        try {
+            let container = comment.closest('li') || comment.parentElement.parentElement.parentElement;
+            if (!container) return false;
+
+            const articles = container.querySelectorAll('[role="article"]');
+            if (articles.length > 1) return true; 
+
+            const buttons = container.querySelectorAll('[role="button"], span, div');
+            for (let el of buttons) {
+                const text = (el.innerText || "").toLowerCase();
+                if (text.includes('view') && text.includes('repl')) return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    // ============================================
+    // 🚀 QUEUE MANAGER (Sped up)
+    // ============================================
+    const replyQueue = [];
+    async function queueReplyTask(taskFn) {
+        replyQueue.push(taskFn);
+        if (replyQueue.length === 1 && !isReplying) processQueue();
+    }
+    
+    async function processQueue() {
+        if (replyQueue.length === 0) return;
+        const task = replyQueue[0];
+        await task();
+        replyQueue.shift();
+        
+        // ⚡ REDUCED FROM 2000ms TO 700ms for much faster chain replying
+        setTimeout(processQueue, 700); 
+    }
+
+    // ============================================
+    // 🚀 EXECUTION ENGINE (Accelerated Timers)
+    // ============================================
+    async function executeSafeReply(comment, replyMessage, commentId, uiItem) {
+        isReplying = true;
+        try {
+            const replyBtn = findReplyButton(comment);
+            if (!replyBtn) throw new Error("Cannot find Reply button on DOM.");
+
+            comment.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            comment.style.outline = "2px solid #4caf50";
+
+            replyBtn.click(); 
+            await sleep(300); // ⚡ Super fast wait for input box
+
+            let inputBox = document.querySelector('div[contenteditable="true"]:focus') || 
+                           comment.parentElement.querySelector('div[contenteditable="true"]');
+
+            if (!inputBox) throw new Error("Facebook text box failed to load.");
+
+            inputBox.focus();
+            inputBox.click();
+
+            const pasteEvent = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+            pasteEvent.clipboardData.setData('text/plain', replyMessage);
+            inputBox.dispatchEvent(pasteEvent);
+
+            await sleep(100); // ⚡ Paste instantly
+
+            if (!inputBox.textContent.trim()) {
+                document.execCommand('insertText', false, replyMessage);
+                inputBox.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            await sleep(250); // ⚡ Super fast text registration
+
+            const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+            inputBox.dispatchEvent(enterEvent);
+            
+            await sleep(400); // ⚡ Super fast post completion
+
+            repliedTo.add(commentId);
+            replyCount++;
+            updateCounts();
+            
+            if (uiItem) {
+                uiItem.style.background = '#e7f3ff';
+                uiItem.style.borderColor = '#1877f2';
+                uiItem.querySelector('.reply-btn').style.display = 'none'; 
+                uiItem.querySelector('.skip-btn').style.display = 'none'; 
+                const status = uiItem.querySelector('.status');
+                if (status) { status.textContent = '✅ Replied! Deleting...'; status.style.color = '#1877f2'; }
+                setTimeout(() => { uiItem.remove(); }, 1500);
+            }
+        } catch (error) {
+            if (uiItem) {
+                uiItem.style.borderColor = '#e4e6eb';
+                uiItem.style.background = '#ffffff';
+                const status = uiItem.querySelector('.status');
+                if (status) { status.textContent = '❌ Failed (Try Again)'; status.style.color = '#dc3545'; }
+            }
+        } finally {
+            comment.style.outline = "none";
+            isReplying = false;
+        }
+    }
+
+    document.getElementById('replyAllBtn').onclick = () => {
+        let count = 0;
+        for (let [id, comment] of commentNodes.entries()) {
+            if (!repliedTo.has(id) && !skipped.has(id)) {
+                const uiItems = Array.from(commentList.children);
+                const uiItem = uiItems.find(el => el.dataset.commentId === id);
+                
+                if (uiItem && uiItem.style.display !== 'none') {
+                    uiItem.style.borderColor = '#4caf50';
+                    uiItem.style.background = '#e8f5e9';
+                    uiItem.querySelector('.status').textContent = '🔄 Fast Queued...';
+                    uiItem.querySelector('.status').style.color = '#4caf50';
+                    
+                    queueReplyTask(() => executeSafeReply(comment, getRandomReply(), id, uiItem));
+                    count++;
+                }
+            }
+        }
+        if (count > 0) alert(`🚀 Successfully queued ${count} replies at SUPER SPEED!`);
+        else alert("No new comments found to reply to.");
+    };
+
+    // ============================================
+    // COMMENT PROCESSING & ALL FILTERS
+    // ============================================
+    function processComment(comment) {
+        try {
+            if (comment.parentElement && comment.parentElement.closest('[role="article"]')) return; 
+
+            const name = getCommentName(comment);
+            const ignoreTarget = ignoreNameInput.value.trim().toLowerCase();
+            if (ignoreTarget && name.toLowerCase() === ignoreTarget) return; 
+
+            if (alreadyHasReply(comment)) return;
+
+            const text = getCommentText(comment);
+            const id = getCommentId(comment);
+
+            if (seen.has(id)) return;
+            seen.add(id);
+            commentNodes.set(id, comment); 
+            updateCounts();
+
+            const item = document.createElement("div");
+            item.dataset.commentId = id;
+            item.style = `border: 2px solid #e4e6eb; margin-bottom: 8px; padding: 10px; background: #ffffff; border-radius: 6px; transition: all 0.3s ease;`;
+
+            const truncatedText = text.length > 60 ? text.substring(0, 60) + '...' : text;
+
+            item.innerHTML = `
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                    <span style="font-weight:bold; color:#050505; font-size:12px;">${name}</span>
+                    <span class="status" style="font-size:10px; margin-left:auto; color:#f57c00;">⏳ Waiting...</span>
+                </div>
+                <div style="color:#65676b; font-size:11px; margin-bottom:8px; word-break:break-word;">${truncatedText}</div>
+                <div style="display:flex; gap:6px;">
+                    <button class="reply-btn" style="background:#1877f2; color:#fff; border:none; padding:5px 12px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">💬 Target</button>
+                    <button class="skip-btn" style="background:#e4e6eb; color:#050505; border:none; padding:5px 12px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">⏭️ Skip</button>
+                </div>
+            `;
+
+            let clickStage = 0;
+            item.querySelector('.reply-btn').onclick = (e) => {
+                e.stopPropagation();
+                if (repliedTo.has(id)) return;
+
+                if (clickStage === 0) {
+                    comment.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    comment.style.outline = "4px solid #dc3545"; 
+                    comment.style.outlineOffset = "2px";
+                    item.style.borderColor = '#dc3545';
+                    item.style.background = '#fff5f5';
+                    const btn = item.querySelector('.reply-btn');
+                    btn.textContent = "⚠️ Confirm Reply";
+                    btn.style.background = "#dc3545";
+                    item.querySelector('.status').textContent = '🎯 Target Acquired';
+                    item.querySelector('.status').style.color = '#dc3545';
+                    clickStage = 1;
+                } else if (clickStage === 1) {
+                    comment.style.outline = "none"; 
+                    item.querySelector('.status').textContent = '🔴 Queued...';
+                    item.querySelector('.reply-btn').textContent = "Typing...";
+                    queueReplyTask(() => executeSafeReply(comment, getRandomReply(), id, item));
+                }
+            };
+
+            item.querySelector('.skip-btn').onclick = (e) => {
+                e.stopPropagation();
+                if (!repliedTo.has(id)) {
+                    skipped.add(id);
+                    item.querySelector('.status').textContent = '🗑️ Deleting...';
+                    item.querySelector('.status').style.color = '#65676b';
+                    item.style.opacity = '0.4';
+                    setTimeout(() => { item.remove(); }, 1500);
+                }
+            };
+
+            if (skipped.has(id)) item.style.display = 'none';
+            commentList.prepend(item);
+
+        } catch (e) {} 
+    }
+
+    document.getElementById('clearMemory').onclick = () => {
+        seen.clear();
+        commentNodes.clear();
+        replyCount = 0;
+        commentList.innerHTML = '';
+        updateCounts();
+        document.querySelectorAll('[role="article"]').forEach(processComment);
+    };
+
+    const observer = new MutationObserver(mutations => {
+        for (let mutation of mutations) {
+            if (mutation.addedNodes.length > 0) {
+                mutation.addedNodes.forEach(node => {
+                    if (node.nodeType === 1) { 
+                        if (node.getAttribute && node.getAttribute('role') === 'article') {
+                            processComment(node);
+                        }
+                        if (node.querySelectorAll) {
+                            node.querySelectorAll('[role="article"]').forEach(processComment);
+                        }
+                    }
+                });
+            }
+        }
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.querySelectorAll('[role="article"]').forEach(processComment);
+
+})();
